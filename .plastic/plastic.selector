@@ -1,0 +1,4 @@
+repository "Devour_Simplfied/Devour_Simplfied@18968335497306@cloud"
+  path "/"
+    br "/main"
+    co "/main"
