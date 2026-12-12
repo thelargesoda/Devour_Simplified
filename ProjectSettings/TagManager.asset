@@ -2,7 +2,7 @@
 %TAG !u! tag:unity3d.com,2011:
 --- !u!78 &1
 TagManager:
-  serializedVersion: 2
+  serializedVersion: 3
   tags: []
   layers:
   - Default
@@ -11,7 +11,7 @@ TagManager:
   - 
   - Water
   - UI
-  - 
+  - Ground
   - 
   - 
   - 
@@ -41,3 +41,24 @@ TagManager:
   - name: Default
     uniqueID: 0
     locked: 0
+  - name: 1Sky
+    uniqueID: 534833681
+    locked: 0
+  - name: 2City_Background
+    uniqueID: 193832607
+    locked: 0
+  - name: 3Cloud
+    uniqueID: 2538871827
+    locked: 0
+  - name: Foreground
+    uniqueID: 981156861
+    locked: 0
+  - name: Camera
+    uniqueID: 2209915011
+    locked: 0
+  - name: Player
+    uniqueID: 2215135949
+    locked: 0
+  m_RenderingLayers:
+  - Default
+  m_MigratedRenderPipelines: []
