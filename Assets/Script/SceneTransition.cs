@@ -14,6 +14,7 @@ public class SceneTransitionManager : MonoBehaviour
     [SerializeField] private float slideInDuration = 0.45f;
     [SerializeField] private float holdBlackDuration = 0.35f;
     [SerializeField] private float slideOutDuration = 0.45f;
+    [SerializeField] private float holdBlackOutDuration = 0.35f;
 
     private float screenWidth;
     private bool isTransitioning;
@@ -74,7 +75,13 @@ public class SceneTransitionManager : MonoBehaviour
         yield return null;
         RefreshScreenWidth();
 
-        // 4. Slide OUT to the right (0 -> +screenWidth) to reveal the new scene
+        // 4. Hold the black screen after the new scene finishes loading before sliding out
+        if (holdBlackOutDuration > 0f)
+        {
+            yield return new WaitForSecondsRealtime(holdBlackOutDuration);
+        }
+
+        // 5. Slide OUT to the right (0 -> +screenWidth) to reveal the new scene
         if (transitionPanel != null)
         {
             yield return StartCoroutine(SlidePanel(

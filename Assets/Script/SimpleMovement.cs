@@ -16,9 +16,14 @@ public class SimpleMovement : MonoBehaviour
     [SerializeField] private AudioClip jumpSfx;
     [SerializeField] private AudioClip landSfx;
     [SerializeField] private AudioClip[] footstepClips;
+    [SerializeField] private AudioClip[] waterFootstepClips;
+    [SerializeField] private string waterTag = "Water";
     [SerializeField] private float footstepInterval = 0.36f;
+    [SerializeField] private float waterFootstepInterval = 0.36f;
     [SerializeField][Range(0f, 1f)] private float footstepVolume = 0.7f;
+    [SerializeField][Range(0f, 1f)] private float waterFootstepVolume = 0.7f;
     [SerializeField][Range(0f, 0.4f)] private float footstepPitchVariation = 0.16f;
+    [SerializeField][Range(0f, 0.4f)] private float waterFootstepPitchVariation = 0.16f;
     [SerializeField][Range(0f, 0.3f)] private float footstepVolumeVariation = 0.12f;
 
     [Header("Attack Charge & Release SFX")]
@@ -37,6 +42,7 @@ public class SimpleMovement : MonoBehaviour
 
     private float horizontalInput;
     private bool isGrounded;
+    private bool isOnWater;
     private bool wasGrounded;
     private bool isJumping;
     private bool jumpPressed;
@@ -44,7 +50,8 @@ public class SimpleMovement : MonoBehaviour
     private float coyoteTimer;
     private float footstepTimer;
     private bool wasMovingOnGround;
-    private int lastClipIndex = -1;
+    private int lastGroundClipIndex = -1;
+    private int lastWaterClipIndex = -1;
 
     private static readonly int IsWalkingHash = Animator.StringToHash("IsWalking");
     private static readonly int AttackHash = Animator.StringToHash("Attack");
@@ -64,6 +71,20 @@ public class SimpleMovement : MonoBehaviour
         attackChargeSource.playOnAwake = false;
         attackChargeSource.loop = false;
         attackChargeSource.spatialBlend = 0f;
+    }
+
+    private void OnEnable()
+    {
+        horizontalInput = 0f;
+        isGrounded = false;
+        isOnWater = false;
+        wasGrounded = false;
+        isJumping = false;
+        jumpPressed = false;
+        isChargingAttack = false;
+        coyoteTimer = 0f;
+        footstepTimer = 0f;
+        wasMovingOnGround = false;
     }
 
     private void Update()
@@ -100,7 +121,11 @@ public class SimpleMovement : MonoBehaviour
 
     private void FixedUpdate()
     {
+        if (rb == null) return;
+
         bool rawGrounded = false;
+        bool hitWater = false;
+
         if (groundCheck != null)
         {
             RaycastHit2D hit = Physics2D.BoxCast(
@@ -112,11 +137,16 @@ public class SimpleMovement : MonoBehaviour
                 groundLayer
             );
             rawGrounded = hit.collider != null;
+            if (rawGrounded && !string.IsNullOrEmpty(waterTag))
+            {
+                hitWater = hit.collider.CompareTag(waterTag);
+            }
         }
 
         if (rawGrounded && !isJumping)
         {
             isGrounded = true;
+            isOnWater = hitWater;
             coyoteTimer = coyoteTime;
         }
         else
@@ -125,6 +155,7 @@ public class SimpleMovement : MonoBehaviour
             if (coyoteTimer <= 0f)
             {
                 isGrounded = false;
+                isOnWater = false;
             }
         }
 
@@ -134,7 +165,8 @@ public class SimpleMovement : MonoBehaviour
             {
                 SoundManager.Instance.PlaySFX(landSfx, volumeScale: 0.8f, pitchJitter: 0.06f);
             }
-            footstepTimer = footstepInterval * 0.6f;
+            float activeInterval = GetActiveFootstepInterval();
+            footstepTimer = activeInterval * 0.6f;
         }
 
         wasGrounded = isGrounded;
@@ -145,6 +177,7 @@ public class SimpleMovement : MonoBehaviour
         {
             rb.linearVelocity = new Vector2(rb.linearVelocity.x, jumpForce);
             isGrounded = false;
+            isOnWater = false;
             wasGrounded = false;
             isJumping = true;
             coyoteTimer = 0f;
@@ -161,6 +194,12 @@ public class SimpleMovement : MonoBehaviour
         }
     }
 
+    private float GetActiveFootstepInterval()
+    {
+        bool useWaterClips = isOnWater && waterFootstepClips != null && waterFootstepClips.Length > 0;
+        return useWaterClips ? waterFootstepInterval : footstepInterval;
+    }
+
     private void HandleFootstepSfx()
     {
         bool isMovingOnGround = isGrounded && Mathf.Abs(horizontalInput) > 0.01f;
@@ -172,11 +211,13 @@ public class SimpleMovement : MonoBehaviour
             return;
         }
 
+        float activeInterval = GetActiveFootstepInterval();
+
         if (!wasMovingOnGround)
         {
             wasMovingOnGround = true;
             PlayRandomizedStep();
-            footstepTimer = footstepInterval * Random.Range(0.92f, 1.08f);
+            footstepTimer = activeInterval * Random.Range(0.92f, 1.08f);
             return;
         }
 
@@ -184,29 +225,41 @@ public class SimpleMovement : MonoBehaviour
         if (footstepTimer <= 0f)
         {
             PlayRandomizedStep();
-            footstepTimer = footstepInterval * Random.Range(0.92f, 1.08f);
+            footstepTimer = activeInterval * Random.Range(0.92f, 1.08f);
         }
     }
 
     private void PlayRandomizedStep()
     {
-        if (SoundManager.Instance == null || footstepClips == null || footstepClips.Length == 0) return;
+        if (SoundManager.Instance == null) return;
 
+        bool useWaterClips = isOnWater && waterFootstepClips != null && waterFootstepClips.Length > 0;
+        AudioClip[] activeClips = useWaterClips ? waterFootstepClips : footstepClips;
+        if (activeClips == null || activeClips.Length == 0) return;
+
+        int lastIndex = useWaterClips ? lastWaterClipIndex : lastGroundClipIndex;
         int index = 0;
-        if (footstepClips.Length > 1)
+
+        if (activeClips.Length > 1)
         {
             do
             {
-                index = Random.Range(0, footstepClips.Length);
-            } while (index == lastClipIndex);
+                index = Random.Range(0, activeClips.Length);
+            } while (index == lastIndex);
         }
-        lastClipIndex = index;
 
-        AudioClip clip = footstepClips[index];
+        if (useWaterClips)
+            lastWaterClipIndex = index;
+        else
+            lastGroundClipIndex = index;
+
+        AudioClip clip = activeClips[index];
         if (clip == null) return;
 
-        float variedVolume = footstepVolume * Random.Range(1f - footstepVolumeVariation, 1f + footstepVolumeVariation);
-        SoundManager.Instance.PlaySFX(clip, volumeScale: variedVolume, pitchJitter: footstepPitchVariation);
+        float baseVolume = useWaterClips ? waterFootstepVolume : footstepVolume;
+        float activePitchVariation = useWaterClips ? waterFootstepPitchVariation : footstepPitchVariation;
+        float variedVolume = baseVolume * Random.Range(1f - footstepVolumeVariation, 1f + footstepVolumeVariation);
+        SoundManager.Instance.PlaySFX(clip, volumeScale: variedVolume, pitchJitter: activePitchVariation);
     }
 
     public void PlayFootstepEvent()
@@ -221,7 +274,7 @@ public class SimpleMovement : MonoBehaviour
     {
         if (animator == null) return;
 
-        bool isFalling = !isGrounded && rb.linearVelocity.y < -0.1f;
+        bool isFalling = !isGrounded && rb != null && rb.linearVelocity.y < -0.1f;
 
         animator.SetBool(IsWalkingHash, Mathf.Abs(horizontalInput) > 0.01f && isGrounded);
         animator.SetBool(OnGroundHash, isGrounded);

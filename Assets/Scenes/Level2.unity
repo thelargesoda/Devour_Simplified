@@ -128,13 +128,14 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 5296856}
+  - component: {fileID: 5296857}
   m_Layer: 0
   m_Name: Characters
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &5296856
 Transform:
   m_ObjectHideFlags: 0
@@ -144,13 +145,66 @@ Transform:
   m_GameObject: {fileID: 5296855}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -33.9, y: 0.76, z: 0}
+  m_LocalPosition: {x: -34.06, y: 5.24, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 207708837}
   - {fileID: 1674586517}
   - {fileID: 2017933969591977367}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &5296857
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5296855}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 09bc561ba2ebd3d40ad64289871cd699, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PersistentCharacters
+  characterRootName: Characters
+  destroyDuplicateCharacters: 1
+  playerTransform: {fileID: 2017933969591977367}
+  playerChildName: Player
+  spawnTag: SpawnPoint
+  spawnObjectName: SpawnPoint
+  spawnOffsetX: 0
+  spawnOffsetY: 0
+  resetPhysicsOnLoad: 1
+  reEnableMovementOnLoad: 1
+--- !u!1 &26174252
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 26174253}
+  m_Layer: 0
+  m_Name: SpawnPoint
+  m_TagString: SpawnPoint
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &26174253
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 26174252}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -34.12, y: 4.27, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &27942252
@@ -1219,6 +1273,7 @@ Transform:
   - {fileID: 1285443963}
   - {fileID: 977840005}
   - {fileID: 307815063}
+  - {fileID: 1190600898}
   - {fileID: 967650243}
   m_Father: {fileID: 1637260592}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
@@ -1333,10 +1388,8 @@ EdgeCollider2D:
   m_EdgeRadius: 0
   m_Points:
   - {x: -0.9285405, y: 0.12604146}
-  - {x: 5.310552, y: 0.112007186}
-  - {x: 5.3634057, y: -1.0181037}
-  - {x: 36.72622, y: -0.9732106}
-  - {x: 36.683346, y: 5.8936124}
+  - {x: 5.1276984, y: 0.09846245}
+  - {x: 5.1128283, y: -0.93006337}
   m_AdjacentStartPoint: {x: 0, y: 0}
   m_AdjacentEndPoint: {x: 0, y: 0}
   m_UseAdjacentStartPoint: 0
@@ -1566,6 +1619,81 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1021887682}
   m_CullTransparentMesh: 1
+--- !u!1 &1190600897
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1190600898}
+  - component: {fileID: 1190600899}
+  m_Layer: 6
+  m_Name: Collider(Water) (3)
+  m_TagString: Water
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1190600898
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1190600897}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -3.39, y: -1.93, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 703551907}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!68 &1190600899
+EdgeCollider2D:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1190600897}
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Density: 1
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_ForceSendLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_ForceReceiveLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_ContactCaptureLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_CallbackLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_IsTrigger: 0
+  m_UsedByEffector: 0
+  m_CompositeOperation: 0
+  m_CompositeOrder: 0
+  m_Offset: {x: 0, y: 0}
+  m_EdgeRadius: 0
+  m_Points:
+  - {x: -0.5, y: 0}
+  - {x: 32.5485, y: -0.048275635}
+  m_AdjacentStartPoint: {x: 0, y: 0}
+  m_AdjacentEndPoint: {x: 0, y: 0}
+  m_UseAdjacentStartPoint: 0
+  m_UseAdjacentEndPoint: 0
 --- !u!1 &1209073183
 GameObject:
   m_ObjectHideFlags: 0
@@ -1746,7 +1874,7 @@ Transform:
   m_GameObject: {fileID: 1285443962}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 29.41, y: 0, z: 0}
+  m_LocalPosition: {x: 28.82, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 11.19, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -2181,7 +2309,7 @@ Transform:
   m_GameObject: {fileID: 1539451058}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -32.675022, y: 3.76, z: -10}
+  m_LocalPosition: {x: -32.835022, y: 8.24, z: -10}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -4307,6 +4435,20 @@ MonoBehaviour:
     serializedVersion: 2
     m_Bits: 64
   coyoteTime: 0.08
+  jumpSfx: {fileID: 0}
+  landSfx: {fileID: 0}
+  footstepClips: []
+  footstepInterval: 0.36
+  footstepVolume: 0.7
+  footstepPitchVariation: 0.16
+  footstepVolumeVariation: 0.12
+  attackChargeSfx: {fileID: 0}
+  attackReleaseSfx: {fileID: 0}
+  attackChargeDuration: 4.5
+  releaseAfterChargeDelay: 0
+  chargeVolume: 1
+  releaseVolume: 1
+  preventRetriggerWhileCharging: 1
 --- !u!1 &5221111413365227603
 GameObject:
   m_ObjectHideFlags: 0
@@ -5530,3 +5672,4 @@ SceneRoots:
   - {fileID: 1960914944}
   - {fileID: 5296856}
   - {fileID: 1254162778}
+  - {fileID: 26174253}
