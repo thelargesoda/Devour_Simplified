@@ -6,6 +6,8 @@ TagManager:
   tags:
   - SpawnPoint
   - Water
+  - Magic
+  - SFX
   layers:
   - Default
   - TransparentFX
@@ -14,7 +16,7 @@ TagManager:
   - Water
   - UI
   - Ground
-  - 
+  - Damage
   - 
   - 
   - 
@@ -60,6 +62,9 @@ TagManager:
     locked: 0
   - name: Player
     uniqueID: 2215135949
+    locked: 0
+  - name: Effect
+    uniqueID: 2894550353
     locked: 0
   m_RenderingLayers:
   - Default

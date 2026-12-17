@@ -6,6 +6,12 @@ public class SimpleMovement : MonoBehaviour
     [SerializeField] private float moveSpeed = 5f;
     [SerializeField] private float jumpForce = 7f;
 
+    [Header("Sprint / Fly")]
+    [SerializeField] private float runSpeedMultiplier = 1.6f;
+    [SerializeField] private bool forceOnGroundFalseWhileRunning = true;
+    [SerializeField] private bool enableVerticalFlightWhileRunning = false;
+    [SerializeField] private float flyVerticalSpeed = 3f;
+
     [Header("Ground Check")]
     [SerializeField] private Transform groundCheck;
     [SerializeField] private Vector2 groundCheckSize = new Vector2(0.4f, 0.12f);
@@ -41,6 +47,8 @@ public class SimpleMovement : MonoBehaviour
     private Coroutine attackSequenceRoutine;
 
     private float horizontalInput;
+    private bool shiftHeld;
+    private bool isRunning;
     private bool isGrounded;
     private bool isOnWater;
     private bool wasGrounded;
@@ -54,6 +62,7 @@ public class SimpleMovement : MonoBehaviour
     private int lastWaterClipIndex = -1;
 
     private static readonly int IsWalkingHash = Animator.StringToHash("IsWalking");
+    private static readonly int RunHash = Animator.StringToHash("Run");
     private static readonly int AttackHash = Animator.StringToHash("Attack");
     private static readonly int OnGroundHash = Animator.StringToHash("OnGround");
     private static readonly int JumpHash = Animator.StringToHash("Jump");
@@ -76,6 +85,8 @@ public class SimpleMovement : MonoBehaviour
     private void OnEnable()
     {
         horizontalInput = 0f;
+        shiftHeld = false;
+        isRunning = false;
         isGrounded = false;
         isOnWater = false;
         wasGrounded = false;
@@ -101,6 +112,9 @@ public class SimpleMovement : MonoBehaviour
             horizontalInput += 1f;
         }
 
+        shiftHeld = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+        isRunning = shiftHeld && Mathf.Abs(horizontalInput) > 0.01f;
+
         if (horizontalInput > 0.01f)
         {
             transform.rotation = Quaternion.Euler(0f, 0f, 0f);
@@ -110,7 +124,7 @@ public class SimpleMovement : MonoBehaviour
             transform.rotation = Quaternion.Euler(0f, 180f, 0f);
         }
 
-        if (Input.GetKeyDown(KeyCode.Space) && coyoteTimer > 0f)
+        if (Input.GetKeyDown(KeyCode.Space) && coyoteTimer > 0f && !enableVerticalFlightWhileRunning)
         {
             jumpPressed = true;
         }
@@ -171,7 +185,18 @@ public class SimpleMovement : MonoBehaviour
 
         wasGrounded = isGrounded;
 
-        rb.linearVelocity = new Vector2(horizontalInput * moveSpeed, rb.linearVelocity.y);
+        float currentSpeed = isRunning ? moveSpeed * runSpeedMultiplier : moveSpeed;
+        float verticalVelocity = rb.linearVelocity.y;
+
+        if (enableVerticalFlightWhileRunning && isRunning)
+        {
+            float verticalInput = 0f;
+            if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.Space)) verticalInput += 1f;
+            if (Input.GetKey(KeyCode.S)) verticalInput -= 1f;
+            verticalVelocity = verticalInput * flyVerticalSpeed;
+        }
+
+        rb.linearVelocity = new Vector2(horizontalInput * currentSpeed, verticalVelocity);
 
         if (jumpPressed)
         {
@@ -197,12 +222,13 @@ public class SimpleMovement : MonoBehaviour
     private float GetActiveFootstepInterval()
     {
         bool useWaterClips = isOnWater && waterFootstepClips != null && waterFootstepClips.Length > 0;
-        return useWaterClips ? waterFootstepInterval : footstepInterval;
+        float baseInterval = useWaterClips ? waterFootstepInterval : footstepInterval;
+        return isRunning ? baseInterval / Mathf.Max(1f, runSpeedMultiplier * 0.85f) : baseInterval;
     }
 
     private void HandleFootstepSfx()
     {
-        bool isMovingOnGround = isGrounded && Mathf.Abs(horizontalInput) > 0.01f;
+        bool isMovingOnGround = isGrounded && Mathf.Abs(horizontalInput) > 0.01f && !(isRunning && forceOnGroundFalseWhileRunning);
 
         if (!isMovingOnGround)
         {
@@ -274,11 +300,13 @@ public class SimpleMovement : MonoBehaviour
     {
         if (animator == null) return;
 
-        bool isFalling = !isGrounded && rb != null && rb.linearVelocity.y < -0.1f;
+        bool animatorOnGround = isGrounded && !(isRunning && forceOnGroundFalseWhileRunning);
+        bool isFalling = !animatorOnGround && rb != null && rb.linearVelocity.y < -0.1f;
 
-        animator.SetBool(IsWalkingHash, Mathf.Abs(horizontalInput) > 0.01f && isGrounded);
-        animator.SetBool(OnGroundHash, isGrounded);
-        animator.SetBool(JumpHash, isJumping && !isGrounded);
+        animator.SetBool(IsWalkingHash, Mathf.Abs(horizontalInput) > 0.01f && animatorOnGround && !isRunning);
+        animator.SetBool(RunHash, isRunning);
+        animator.SetBool(OnGroundHash, animatorOnGround);
+        animator.SetBool(JumpHash, isJumping && !animatorOnGround);
         animator.SetBool(FallHash, isFalling);
 
         if (Input.GetKeyDown(KeyCode.E))
