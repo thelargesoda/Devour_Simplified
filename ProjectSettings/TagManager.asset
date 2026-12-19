@@ -63,6 +63,9 @@ TagManager:
   - name: Player
     uniqueID: 2215135949
     locked: 0
+  - name: Enemy
+    uniqueID: 1049226365
+    locked: 0
   - name: Effect
     uniqueID: 2894550353
     locked: 0

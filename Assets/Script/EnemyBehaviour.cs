@@ -420,7 +420,7 @@ public class EnemyBehaviour : MonoBehaviour
 
         if (enemyStats != null)
         {
-            enemyStats.TakeDamage(10);
+            enemyStats.TakeDamage(50);
             if (enemyStats.IsDead)
             {
                 return;
