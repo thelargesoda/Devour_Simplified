@@ -41,6 +41,12 @@ public class SimpleMovement : MonoBehaviour
     [SerializeField][Range(0f, 1f)] private float releaseVolume = 1f;
     [SerializeField] private bool preventRetriggerWhileCharging = true;
 
+    [Header("Death")]
+    [Tooltip("Optional override. If left empty, searches this object and parents for Character.")]
+    [SerializeField] private Character characterStats;
+    [SerializeField] private bool stopHorizontalVelocityOnDeath = true;
+    [SerializeField] private bool disableComponentOnDeath = true;
+
     private Rigidbody2D rb;
     private Animator animator;
     private AudioSource attackChargeSource;
@@ -55,6 +61,7 @@ public class SimpleMovement : MonoBehaviour
     private bool isJumping;
     private bool jumpPressed;
     private bool isChargingAttack;
+    private bool isDead;
     private float coyoteTimer;
     private float footstepTimer;
     private bool wasMovingOnGround;
@@ -67,11 +74,22 @@ public class SimpleMovement : MonoBehaviour
     private static readonly int OnGroundHash = Animator.StringToHash("OnGround");
     private static readonly int JumpHash = Animator.StringToHash("Jump");
     private static readonly int FallHash = Animator.StringToHash("Fall");
+    private static readonly int DeadHash = Animator.StringToHash("Dead");
 
+    // (Caches Rigidbody2D, Animator, Character stats, and dedicated attack-charge AudioSource)
     private void Awake()
     {
         rb = GetComponent<Rigidbody2D>();
         animator = GetComponentInChildren<Animator>();
+
+        if (characterStats == null)
+        {
+            characterStats = GetComponent<Character>();
+            if (characterStats == null)
+            {
+                characterStats = GetComponentInParent<Character>();
+            }
+        }
 
         // Dedicated source so the charging clip can be stopped right when the 4.5s timer ends
         GameObject chargeObj = new GameObject("AttackChargeAudioSource");
@@ -81,9 +99,17 @@ public class SimpleMovement : MonoBehaviour
         attackChargeSource.loop = false;
         attackChargeSource.spatialBlend = 0f;
     }
+    // --
 
+    // (Subscribes to Character death events and resets movement flags when enabled)
     private void OnEnable()
     {
+        if (characterStats != null)
+        {
+            characterStats.OnDied -= HandleCharacterDied;
+            characterStats.OnDied += HandleCharacterDied;
+        }
+
         horizontalInput = 0f;
         shiftHeld = false;
         isRunning = false;
@@ -96,10 +122,76 @@ public class SimpleMovement : MonoBehaviour
         coyoteTimer = 0f;
         footstepTimer = 0f;
         wasMovingOnGround = false;
-    }
 
+        bool alreadyDead = characterStats != null && (characterStats.IsDead || characterStats.CurrentHealth <= 0);
+        isDead = alreadyDead;
+
+        if (animator != null)
+        {
+            animator.SetBool(DeadHash, alreadyDead);
+        }
+
+        if (alreadyDead)
+        {
+            HandleCharacterDied();
+        }
+    }
+    // --
+
+    // (Triggers the Dead animator state, stops active movement/audio, and disables this script)
+    private void HandleCharacterDied()
+    {
+        if (isDead && !enabled) return;
+
+        isDead = true;
+        horizontalInput = 0f;
+        shiftHeld = false;
+        isRunning = false;
+        jumpPressed = false;
+        isChargingAttack = false;
+        wasMovingOnGround = false;
+
+        if (attackSequenceRoutine != null)
+        {
+            StopCoroutine(attackSequenceRoutine);
+            attackSequenceRoutine = null;
+        }
+
+        if (attackChargeSource != null && attackChargeSource.isPlaying)
+        {
+            attackChargeSource.Stop();
+        }
+
+        if (animator != null)
+        {
+            animator.SetBool(IsWalkingHash, false);
+            animator.SetBool(RunHash, false);
+            animator.SetBool(JumpHash, false);
+            animator.SetBool(FallHash, false);
+            animator.SetBool(DeadHash, true);
+        }
+
+        if (rb != null && stopHorizontalVelocityOnDeath)
+        {
+            rb.linearVelocity = new Vector2(0f, rb.linearVelocity.y);
+        }
+
+        if (disableComponentOnDeath)
+        {
+            enabled = false;
+        }
+    }
+    // --
+
+    // (Reads horizontal/sprint/jump input, rotates facing direction, and updates footsteps/animator)
     private void Update()
     {
+        if (isDead || (characterStats != null && (characterStats.IsDead || characterStats.CurrentHealth <= 0)))
+        {
+            HandleCharacterDied();
+            return;
+        }
+
         horizontalInput = 0f;
 
         if (Input.GetKey(KeyCode.A))
@@ -132,10 +224,21 @@ public class SimpleMovement : MonoBehaviour
         HandleFootstepSfx();
         UpdateAnimator();
     }
+    // --
 
+    // (Evaluates ground/water checks, coyote time, landing SFX, flight/run velocity, and jumping)
     private void FixedUpdate()
     {
         if (rb == null) return;
+
+        if (isDead || (characterStats != null && (characterStats.IsDead || characterStats.CurrentHealth <= 0)))
+        {
+            if (stopHorizontalVelocityOnDeath)
+            {
+                rb.linearVelocity = new Vector2(0f, rb.linearVelocity.y);
+            }
+            return;
+        }
 
         bool rawGrounded = false;
         bool hitWater = false;
@@ -218,14 +321,18 @@ public class SimpleMovement : MonoBehaviour
             isJumping = false;
         }
     }
+    // --
 
+    // (Computes the current footstep timer interval for ground or water and sprint scaling)
     private float GetActiveFootstepInterval()
     {
         bool useWaterClips = isOnWater && waterFootstepClips != null && waterFootstepClips.Length > 0;
         float baseInterval = useWaterClips ? waterFootstepInterval : footstepInterval;
         return isRunning ? baseInterval / Mathf.Max(1f, runSpeedMultiplier * 0.85f) : baseInterval;
     }
+    // --
 
+    // (Drives timed footstep SFX playback while moving on non-sprint ground)
     private void HandleFootstepSfx()
     {
         bool isMovingOnGround = isGrounded && Mathf.Abs(horizontalInput) > 0.01f && !(isRunning && forceOnGroundFalseWhileRunning);
@@ -254,7 +361,9 @@ public class SimpleMovement : MonoBehaviour
             footstepTimer = activeInterval * Random.Range(0.92f, 1.08f);
         }
     }
+    // --
 
+    // (Picks a non-repeating footstep clip with volume and pitch variation)
     private void PlayRandomizedStep()
     {
         if (SoundManager.Instance == null) return;
@@ -287,15 +396,20 @@ public class SimpleMovement : MonoBehaviour
         float variedVolume = baseVolume * Random.Range(1f - footstepVolumeVariation, 1f + footstepVolumeVariation);
         SoundManager.Instance.PlaySFX(clip, volumeScale: variedVolume, pitchJitter: activePitchVariation);
     }
+    // --
 
+    // (Animation event hook for playing a grounded footstep on demand)
     public void PlayFootstepEvent()
     {
+        if (isDead) return;
         if (isGrounded)
         {
             PlayRandomizedStep();
         }
     }
+    // --
 
+    // (Syncs movement/air Animator parameters and handles attack trigger input)
     private void UpdateAnimator()
     {
         if (animator == null) return;
@@ -317,7 +431,9 @@ public class SimpleMovement : MonoBehaviour
             StartAttackChargeAndRelease();
         }
     }
+    // --
 
+    // (Starts or restarts the attack charge-and-release audio coroutine)
     private void StartAttackChargeAndRelease()
     {
         if (attackSequenceRoutine != null)
@@ -327,7 +443,9 @@ public class SimpleMovement : MonoBehaviour
 
         attackSequenceRoutine = StartCoroutine(AttackChargeAndReleaseRoutine());
     }
+    // --
 
+    // (Plays charge SFX for the configured duration, stops it, then plays release SFX)
     private IEnumerator AttackChargeAndReleaseRoutine()
     {
         isChargingAttack = true;
@@ -364,9 +482,16 @@ public class SimpleMovement : MonoBehaviour
         isChargingAttack = false;
         attackSequenceRoutine = null;
     }
+    // --
 
+    // (Unsubscribes from Character events and stops active charge audio/coroutines on disable)
     private void OnDisable()
     {
+        if (characterStats != null)
+        {
+            characterStats.OnDied -= HandleCharacterDied;
+        }
+
         if (attackSequenceRoutine != null)
         {
             StopCoroutine(attackSequenceRoutine);
@@ -380,11 +505,14 @@ public class SimpleMovement : MonoBehaviour
 
         isChargingAttack = false;
     }
+    // --
 
+    // (Draws the GroundCheck overlap box in the editor when selected)
     private void OnDrawGizmosSelected()
     {
         if (groundCheck == null) return;
         Gizmos.color = Color.yellow;
         Gizmos.DrawWireCube(groundCheck.position, groundCheckSize);
     }
+    // --
 }

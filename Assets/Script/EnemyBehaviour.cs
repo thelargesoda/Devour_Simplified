@@ -10,9 +10,22 @@ public class EnemyBehaviour : MonoBehaviour
     [SerializeField] private float moveSpeed = 3.5f;
     [Tooltip("Distance at which the enemy stops running and starts the plunge charge-up.")]
     [SerializeField] private float plungeStartRange = 4.5f;
+    [Tooltip("When enabled, the enemy will not detect or aggro onto the Player (useful for tutorials).")]
+    [SerializeField] private bool dontDetectPlayer = false;
     [SerializeField] private bool faceRightByDefault = true;
     [Tooltip("Enable this if the character visually faces backward when turning.")]
     [SerializeField] private bool mirrorFacing = false;
+
+    [Header("Collision Pass-Through")]
+    [Tooltip("Ignores solid physics push between enemy and Player colliders while keeping Ground collisions.")]
+    [SerializeField] private bool passThroughPlayerColliders = true;
+    [Tooltip("Ignores solid physics push between enemy colliders sharing the enemy tag.")]
+    [SerializeField] private bool passThroughEnemyColliders = true;
+    [SerializeField] private string enemyTag = "Enemy";
+
+    [Header("Damage Hit Range")]
+    [Tooltip("Optional dedicated collider for plunge damage. If left empty, only non-trigger body bounds are checked while plunging.")]
+    [SerializeField] private Collider2D plungeDamageCollider;
 
     [Header("Plunge Attack (Charge -> Plunge)")]
     [Tooltip("Seconds to stay still and charge right after the Attack trigger fires.")]
@@ -60,6 +73,13 @@ public class EnemyBehaviour : MonoBehaviour
     [SerializeField] private Vector2 groundCheckSize = new Vector2(0.4f, 0.12f);
     [SerializeField] private LayerMask groundLayer;
 
+    [Header("Impact & Fall Lock")]
+    [SerializeField] private string impactStateName = "Fall_Impact_Kroco";
+    [SerializeField] private string fallingStateName = "Falling_Kroco";
+
+    private int impactStateHash;
+    private int fallingStateHash;
+
     private Enemy enemyStats;
     private Rigidbody2D rb;
     private Animator animator;
@@ -69,6 +89,13 @@ public class EnemyBehaviour : MonoBehaviour
 
     private readonly List<SpriteRenderer> childSprites = new List<SpriteRenderer>();
     private readonly List<Color> originalSpriteColors = new List<Color>();
+    private readonly List<IgnoredCollisionPair> ignoredCollisions = new List<IgnoredCollisionPair>();
+
+    private struct IgnoredCollisionPair
+    {
+        public Collider2D SelfCollider;
+        public Collider2D OtherCollider;
+    }
 
     private bool isPlayerInTrigger;
     private bool isChargingOrAttacking;
@@ -80,6 +107,7 @@ public class EnemyBehaviour : MonoBehaviour
     private int groundLayerIndex;
     private float nextAllowedAttackTime;
     private float nextWalkSoundTime;
+    private float nextEnemyPassThroughRefreshTime;
     private Coroutine attackRoutine;
     private Coroutine knockbackRoutine;
     private Coroutine flashRoutine;
@@ -90,6 +118,7 @@ public class EnemyBehaviour : MonoBehaviour
     private static readonly int AttackHash = Animator.StringToHash("Attack");
     private static readonly int DeadHash = Animator.StringToHash("Dead");
 
+    // (Initializes component references, ground layer mask, animator hashes, sprite cache, and pass-through)
     private void Awake()
     {
         enemyStats = GetComponent<Enemy>();
@@ -109,9 +138,117 @@ public class EnemyBehaviour : MonoBehaviour
             groundLayer = 1 << groundLayerIndex;
         }
 
-        CacheChildSprites();
-    }
+        impactStateHash = !string.IsNullOrEmpty(impactStateName)
+            ? Animator.StringToHash(impactStateName)
+            : 0;
 
+        fallingStateHash = !string.IsNullOrEmpty(fallingStateName)
+            ? Animator.StringToHash(fallingStateName)
+            : 0;
+
+        CacheChildSprites();
+        ConfigureExistingPassThrough();
+    }
+    // --
+
+    // (Ignores solid collisions with existing Player and Enemy objects in the scene)
+    private void ConfigureExistingPassThrough()
+    {
+        if (passThroughPlayerColliders)
+        {
+            ConfigureTagPassThrough("Player", false);
+        }
+
+        if (passThroughEnemyColliders && !string.IsNullOrEmpty(enemyTag))
+        {
+            ConfigureTagPassThrough(enemyTag, true);
+        }
+    }
+    // --
+
+    // (Finds objects by tag and ignores solid collider pairs with this enemy)
+    private void ConfigureTagPassThrough(string targetTag, bool skipSelfRoot)
+    {
+        if (colliders == null || string.IsNullOrEmpty(targetTag)) return;
+
+        GameObject[] targets = GameObject.FindGameObjectsWithTag(targetTag);
+        foreach (GameObject targetObj in targets)
+        {
+            if (targetObj == null) continue;
+            if (skipSelfRoot && targetObj.transform.root == transform.root) continue;
+
+            Collider2D[] targetCols = targetObj.GetComponentsInChildren<Collider2D>(true);
+            IgnoreColliderPairs(targetCols);
+        }
+    }
+    // --
+
+    // (Ignores solid collision pairs between this enemy and a Player root so they pass through)
+    private void ConfigurePlayerPassThrough(Collider2D playerCollider)
+    {
+        if (!passThroughPlayerColliders || colliders == null || playerCollider == null) return;
+
+        Transform playerRoot = playerCollider.attachedRigidbody != null
+            ? playerCollider.attachedRigidbody.transform
+            : playerCollider.transform.root;
+
+        Collider2D[] playerCols = playerRoot.GetComponentsInChildren<Collider2D>(true);
+        IgnoreColliderPairs(playerCols);
+    }
+    // --
+
+    // (Applies and records Physics2D.IgnoreCollision for non-trigger collider pairs)
+    private void IgnoreColliderPairs(Collider2D[] otherCols)
+    {
+        if (colliders == null || otherCols == null) return;
+
+        foreach (Collider2D enemyCol in colliders)
+        {
+            if (enemyCol == null || enemyCol.isTrigger) continue;
+
+            foreach (Collider2D otherCol in otherCols)
+            {
+                if (otherCol == null || otherCol.isTrigger || otherCol == enemyCol) continue;
+                if (otherCol.transform.root == transform.root) continue;
+
+                Physics2D.IgnoreCollision(enemyCol, otherCol, true);
+                ignoredCollisions.Add(new IgnoredCollisionPair
+                {
+                    SelfCollider = enemyCol,
+                    OtherCollider = otherCol
+                });
+            }
+        }
+    }
+    // --
+
+    // (Checks if the animator is currently transitioning into or playing the impact or fall state)
+    private bool IsInImpactOrFallState()
+    {
+        if (animator == null) return false;
+
+        if (animator.IsInTransition(0))
+        {
+            AnimatorTransitionInfo nextInfo = animator.GetAnimatorTransitionInfo(0);
+            if (impactStateHash != 0 && nextInfo.userNameHash == impactStateHash) return true;
+        }
+
+        AnimatorStateInfo stateInfo = animator.GetCurrentAnimatorStateInfo(0);
+        if (impactStateHash != 0 && stateInfo.shortNameHash == impactStateHash)
+        {
+            return stateInfo.loop || stateInfo.normalizedTime < 1f;
+        }
+
+        if (fallingStateHash != 0 && stateInfo.shortNameHash == fallingStateHash)
+        {
+            return true;
+        }
+
+        return false;
+    }
+    // --
+
+    // (Finds and caches the SFX AudioSource from override, tag, or local hierarchy)
     private void ResolveSfxAudioSource()
     {
         if (audioSource != null) return;
@@ -136,7 +273,9 @@ public class EnemyBehaviour : MonoBehaviour
             audioSource = GetComponentInChildren<AudioSource>();
         }
     }
+    // --
 
+    // (Collects child SpriteRenderers and their original colors for tint and fade effects)
     private void CacheChildSprites()
     {
         childSprites.Clear();
@@ -150,10 +289,13 @@ public class EnemyBehaviour : MonoBehaviour
             originalSpriteColors.Add(sr.color);
         }
     }
+    // --
 
+    // (Subscribes to death events, restores pass-through, and resets combat/visual states when enabled)
     private void OnEnable()
     {
         ResolveSfxAudioSource();
+        ConfigureExistingPassThrough();
 
         if (enemyStats != null)
         {
@@ -170,21 +312,24 @@ public class EnemyBehaviour : MonoBehaviour
         isTouchingGroundLayer = false;
         nextAllowedAttackTime = 0f;
         nextWalkSoundTime = 0f;
+        nextEnemyPassThroughRefreshTime = 0f;
         RestoreSpriteColors();
 
         if (animator != null)
         {
             animator.ResetTrigger(DeadHash);
         }
-
-        
     }
+    // --
 
+    // (Resolves active stat values with fallback to local serialized defaults)
     private float GetMoveSpeed() => enemyStats != null ? enemyStats.MoveSpeed : moveSpeed;
     private float GetPlungeSpeed() => enemyStats != null ? enemyStats.PlungeSpeed : plungeSpeed;
     private int GetAttackDamage() => enemyStats != null ? enemyStats.AttackDamage : attackDamage;
     private bool IsDeadState() => isDying || (enemyStats != null && enemyStats.IsDead);
+    // --
 
+    // (Evaluates grounding, pass-through refresh, detection toggles, impact/air locks, and attacks)
     private void Update()
     {
         if (IsDeadState())
@@ -193,13 +338,30 @@ public class EnemyBehaviour : MonoBehaviour
             return;
         }
 
+        if (passThroughEnemyColliders && Time.time >= nextEnemyPassThroughRefreshTime)
+        {
+            nextEnemyPassThroughRefreshTime = Time.time + 0.5f;
+            ConfigureTagPassThrough(enemyTag, true);
+        }
+
         bool grounded = CheckGrounded();
         if (animator != null)
         {
             animator.SetBool(OnGroundHash, grounded);
         }
 
-        // Stop walking/attacking while knocked back/getting hit, charging, or plunging
+        if (dontDetectPlayer)
+        {
+            SetRunning(false);
+            return;
+        }
+
+        if (!isPlunging && (!grounded || IsInImpactOrFallState()))
+        {
+            SetRunning(false);
+            return;
+        }
+
         if (isKnockedBack || isChargingOrAttacking || isPlunging)
         {
             SetRunning(false);
@@ -217,13 +379,11 @@ public class EnemyBehaviour : MonoBehaviour
 
         if (distanceToPlayer > plungeStartRange)
         {
-            // Run toward player until within plunge range
             SetRunning(true);
             HandleWalkSound(grounded);
         }
         else
         {
-            // Close enough for plunge: stop running and start attack if grounded and cooldown has passed
             SetRunning(false);
 
             if (grounded && Time.time >= nextAllowedAttackTime)
@@ -232,7 +392,9 @@ public class EnemyBehaviour : MonoBehaviour
             }
         }
     }
+    // --
 
+    // (Plays footstep audio on a scaled interval while grounded and pursuing)
     private void HandleWalkSound(bool grounded)
     {
         if (!grounded || walkSound == null) return;
@@ -245,7 +407,9 @@ public class EnemyBehaviour : MonoBehaviour
         nextWalkSoundTime = Time.time + effectiveInterval;
         audioSource.PlayOneShot(walkSound, sfxVolume);
     }
+    // --
 
+    // (Plays a one-shot SFX clip through the resolved AudioSource)
     private void PlaySound(AudioClip clip)
     {
         if (clip == null) return;
@@ -254,7 +418,9 @@ public class EnemyBehaviour : MonoBehaviour
 
         audioSource.PlayOneShot(clip, sfxVolume);
     }
+    // --
 
+    // (Applies physics movement for grounded pursuit while preserving plunge and knockback velocity)
     private void FixedUpdate()
     {
         if (rb == null) return;
@@ -265,20 +431,25 @@ public class EnemyBehaviour : MonoBehaviour
             return;
         }
 
-        // Let knockback impulse/velocity move the enemy without overriding it
+        if (isPlunging)
+        {
+            CheckPlungeOverlapDamage();
+            return;
+        }
+
         if (isKnockedBack)
         {
             return;
         }
 
-        // Plunge velocity is driven inside TriggerAndPlungeRoutine
-        if (isPlunging)
+        if (dontDetectPlayer)
         {
+            rb.linearVelocity = new Vector2(0f, rb.linearVelocity.y);
             return;
         }
 
-        // Stay completely still horizontally while charging up the plunge
-        if (isChargingOrAttacking)
+        bool grounded = CheckGrounded();
+        if (!grounded || IsInImpactOrFallState() || isChargingOrAttacking)
         {
             rb.linearVelocity = new Vector2(0f, rb.linearVelocity.y);
             return;
@@ -297,10 +468,56 @@ public class EnemyBehaviour : MonoBehaviour
 
         rb.linearVelocity = new Vector2(0f, rb.linearVelocity.y);
     }
+    // --
 
+    // (Checks dedicated plunge damage range or non-trigger body bounds during a plunge)
+    private void CheckPlungeOverlapDamage()
+    {
+        if (!isPlunging || hasDealtDamageThisAttack) return;
+
+        if (plungeDamageCollider != null)
+        {
+            if (!plungeDamageCollider.enabled) return;
+
+            Bounds b = plungeDamageCollider.bounds;
+            Collider2D[] hits = Physics2D.OverlapBoxAll(b.center, b.size, 0f);
+            foreach (Collider2D hit in hits)
+            {
+                if (hit != null && hit.CompareTag("Player"))
+                {
+                    ConfigurePlayerPassThrough(hit);
+                    TryDealDamage(hit);
+                    return;
+                }
+            }
+            return;
+        }
+
+        if (colliders == null) return;
+
+        foreach (Collider2D col in colliders)
+        {
+            if (col == null || !col.enabled || col.isTrigger) continue;
+
+            Bounds b = col.bounds;
+            Collider2D[] hits = Physics2D.OverlapBoxAll(b.center, b.size, 0f);
+            foreach (Collider2D hit in hits)
+            {
+                if (hit != null && hit.CompareTag("Player"))
+                {
+                    ConfigurePlayerPassThrough(hit);
+                    TryDealDamage(hit);
+                    return;
+                }
+            }
+        }
+    }
+    // --
+
+    // (Runs the charge delay, directional lunge, cooldown, and state cleanup for a plunge attack)
     private IEnumerator TriggerAndPlungeRoutine()
     {
-        if (IsDeadState() || !CheckGrounded()) yield break;
+        if (IsDeadState() || dontDetectPlayer || !CheckGrounded()) yield break;
 
         isChargingOrAttacking = true;
         isPlunging = false;
@@ -313,7 +530,6 @@ public class EnemyBehaviour : MonoBehaviour
             rb.linearVelocity = new Vector2(0f, rb.linearVelocity.y);
         }
 
-        // Face player right as the attack begins, then fire Attack trigger immediately
         if (playerTransform != null)
         {
             FaceTarget(playerTransform.position.x);
@@ -325,11 +541,10 @@ public class EnemyBehaviour : MonoBehaviour
             animator.SetTrigger(AttackHash);
         }
 
-        // Exact charge-up delay right after Attack animation starts; enemy stays still
         float elapsed = 0f;
         while (elapsed < plungeDelay)
         {
-            if (IsDeadState() || isKnockedBack)
+            if (IsDeadState() || isKnockedBack || dontDetectPlayer)
             {
                 isChargingOrAttacking = false;
                 attackRoutine = null;
@@ -344,14 +559,13 @@ public class EnemyBehaviour : MonoBehaviour
             yield return null;
         }
 
-        if (IsDeadState() || isKnockedBack || !CheckGrounded())
+        if (IsDeadState() || isKnockedBack || dontDetectPlayer || !CheckGrounded())
         {
             isChargingOrAttacking = false;
             attackRoutine = null;
             yield break;
         }
 
-        // Capture player position when the plunge launches
         Vector2 targetPos = playerTransform != null
             ? (Vector2)playerTransform.position
             : (Vector2)transform.position + (GetCurrentLookDirection() * 3f);
@@ -384,19 +598,19 @@ public class EnemyBehaviour : MonoBehaviour
             yield return null;
         }
 
-        // End plunge
         isPlunging = false;
         if (rb != null)
         {
             rb.linearVelocity = new Vector2(0f, rb.linearVelocity.y);
         }
 
-        // Delay/cooldown before another attack can trigger
         nextAllowedAttackTime = Time.time + attackCooldown;
         isChargingOrAttacking = false;
         attackRoutine = null;
     }
+    // --
 
+    // (Handles trigger entry for Magic hits, pass-through setup, and Player detection when enabled)
     private void OnTriggerEnter2D(Collider2D other)
     {
         if (IsDeadState()) return;
@@ -407,13 +621,24 @@ public class EnemyBehaviour : MonoBehaviour
             return;
         }
 
+        if (passThroughEnemyColliders && !string.IsNullOrEmpty(enemyTag) && other.CompareTag(enemyTag))
+        {
+            IgnoreColliderPairs(new[] { other });
+            return;
+        }
+
         if (!other.CompareTag("Player")) return;
+
+        ConfigurePlayerPassThrough(other);
+        if (dontDetectPlayer) return;
 
         isPlayerInTrigger = true;
         playerTransform = other.transform;
         CachePlayerCharacter(other);
     }
+    // --
 
+    // (Applies damage, cancels attacks, triggers knockback, and flashes sprites on Magic hits)
     private void HandleMagicHit(Collider2D magicCollider)
     {
         if (IsDeadState()) return;
@@ -462,7 +687,9 @@ public class EnemyBehaviour : MonoBehaviour
         }
         flashRoutine = StartCoroutine(HitFlashRoutine());
     }
+    // --
 
+    // (Locks combat, triggers the death animation, disables triggers, and starts fade-out)
     private void HandleEnemyDied()
     {
         if (isDying) return;
@@ -513,7 +740,9 @@ public class EnemyBehaviour : MonoBehaviour
 
         deathRoutine = StartCoroutine(DeathAnimAndFadeRoutine());
     }
+    // --
 
+    // (Waits for death animation timing, fades eligible sprites, and destroys or disables the enemy)
     private IEnumerator DeathAnimAndFadeRoutine()
     {
         if (deathAnimWaitDuration > 0f)
@@ -544,7 +773,9 @@ public class EnemyBehaviour : MonoBehaviour
             gameObject.SetActive(false);
         }
     }
+    // --
 
+    // (Scales alpha across cached child sprites while skipping excluded indices)
     private void SetSpritesAlpha(float alphaMultiplier)
     {
         for (int i = 0; i < childSprites.Count; i++)
@@ -559,7 +790,9 @@ public class EnemyBehaviour : MonoBehaviour
             sr.color = c;
         }
     }
+    // --
 
+    // (Temporarily blocks pursuit and attacks during knockback stun)
     private IEnumerator KnockbackStunRoutine()
     {
         isKnockedBack = true;
@@ -567,7 +800,9 @@ public class EnemyBehaviour : MonoBehaviour
         isKnockedBack = false;
         knockbackRoutine = null;
     }
+    // --
 
+    // (Applies and later clears the hit flash tint on child sprites)
     private IEnumerator HitFlashRoutine()
     {
         SetSpriteColors(hitFlashColor);
@@ -575,7 +810,9 @@ public class EnemyBehaviour : MonoBehaviour
         RestoreSpriteColors();
         flashRoutine = null;
     }
+    // --
 
+    // (Sets or restores colors on all cached child SpriteRenderers)
     private void SetSpriteColors(Color color)
     {
         for (int i = 0; i < childSprites.Count; i++)
@@ -597,11 +834,23 @@ public class EnemyBehaviour : MonoBehaviour
             }
         }
     }
+    // --
 
+    // (Maintains pass-through and tracks ongoing Player trigger overlap when detection is enabled)
     private void OnTriggerStay2D(Collider2D other)
     {
         if (IsDeadState()) return;
+
+        if (passThroughEnemyColliders && !string.IsNullOrEmpty(enemyTag) && other.CompareTag(enemyTag))
+        {
+            IgnoreColliderPairs(new[] { other });
+            return;
+        }
+
         if (!other.CompareTag("Player")) return;
+
+        ConfigurePlayerPassThrough(other);
+        if (dontDetectPlayer) return;
 
         isPlayerInTrigger = true;
         if (playerTransform == null) playerTransform = other.transform;
@@ -614,7 +863,9 @@ public class EnemyBehaviour : MonoBehaviour
 
         isPlayerInTrigger = false;
     }
+    // --
 
+    // (Checks whether a GameObject belongs to the configured Ground layer)
     private bool IsGroundObject(GameObject obj)
     {
         if (groundLayer.value != 0)
@@ -623,16 +874,14 @@ public class EnemyBehaviour : MonoBehaviour
         }
         return groundLayerIndex != -1 && obj.layer == groundLayerIndex;
     }
+    // --
 
+    // (Updates ground collision tracking without dealing damage from solid body contact)
     private void OnCollisionEnter2D(Collision2D collision)
     {
         if (IsGroundObject(collision.gameObject))
         {
             isTouchingGroundLayer = true;
-        }
-        if (!IsDeadState())
-        {
-            TryDealDamage(collision.collider);
         }
     }
 
@@ -641,10 +890,6 @@ public class EnemyBehaviour : MonoBehaviour
         if (IsGroundObject(collision.gameObject))
         {
             isTouchingGroundLayer = true;
-        }
-        if (!IsDeadState())
-        {
-            TryDealDamage(collision.collider);
         }
     }
 
@@ -655,7 +900,9 @@ public class EnemyBehaviour : MonoBehaviour
             isTouchingGroundLayer = false;
         }
     }
+    // --
 
+    // (Deals plunge attack damage once per attack to a colliding Player)
     private void TryDealDamage(Collider2D hitCollider)
     {
         if (!isPlunging || hasDealtDamageThisAttack) return;
@@ -671,7 +918,9 @@ public class EnemyBehaviour : MonoBehaviour
             targetChar.TakeDamage(GetAttackDamage(), transform.position);
         }
     }
+    // --
 
+    // (Caches the Character component from the detected Player collider)
     private void CachePlayerCharacter(Collider2D other)
     {
         playerCharacter = other.GetComponentInParent<Character>();
@@ -680,7 +929,9 @@ public class EnemyBehaviour : MonoBehaviour
             playerCharacter = other.GetComponentInChildren<Character>();
         }
     }
+    // --
 
+    // (Updates the Animator IsRunning parameter)
     private void SetRunning(bool running)
     {
         if (animator != null)
@@ -688,7 +939,9 @@ public class EnemyBehaviour : MonoBehaviour
             animator.SetBool(IsRunningHash, running);
         }
     }
+    // --
 
+    // (Rotates the enemy to face a target X position using facing and mirror settings)
     private void FaceTarget(float targetX)
     {
         float diff = targetX - transform.position.x;
@@ -701,7 +954,9 @@ public class EnemyBehaviour : MonoBehaviour
         float yRot = faceRight ? 0f : 180f;
         transform.rotation = Quaternion.Euler(0f, yRot, 0f);
     }
+    // --
 
+    // (Returns the current horizontal look direction vector)
     private Vector2 GetCurrentLookDirection()
     {
         bool facingRight = Mathf.Abs(Mathf.DeltaAngle(transform.eulerAngles.y, 0f)) < 90f;
@@ -709,19 +964,35 @@ public class EnemyBehaviour : MonoBehaviour
         if (mirrorFacing) facingRight = !facingRight;
         return facingRight ? Vector2.right : Vector2.left;
     }
+    // --
 
+    // (Checks grounding via the GroundCheck overlap box, falling back to collision tracking)
     private bool CheckGrounded()
     {
         if (groundCheck != null)
         {
             Collider2D hit = Physics2D.OverlapBox(groundCheck.position, groundCheckSize, 0f, groundLayer);
-            return hit != null || isTouchingGroundLayer;
+            return hit != null;
         }
         return isTouchingGroundLayer;
     }
+    // --
 
+    // (Restores ignored collisions, unsubscribes events, stops coroutines, and resets flags on disable)
     private void OnDisable()
     {
+        if (ignoredCollisions.Count > 0)
+        {
+            foreach (IgnoredCollisionPair pair in ignoredCollisions)
+            {
+                if (pair.SelfCollider != null && pair.OtherCollider != null)
+                {
+                    Physics2D.IgnoreCollision(pair.SelfCollider, pair.OtherCollider, false);
+                }
+            }
+            ignoredCollisions.Clear();
+        }
+
         if (enemyStats != null)
         {
             enemyStats.OnDied -= HandleEnemyDied;
@@ -753,7 +1024,9 @@ public class EnemyBehaviour : MonoBehaviour
         isTouchingGroundLayer = false;
         RestoreSpriteColors();
     }
+    // --
 
+    // (Draws plunge range and ground check gizmos when selected in the editor)
     private void OnDrawGizmosSelected()
     {
         Gizmos.color = Color.red;
@@ -765,4 +1038,5 @@ public class EnemyBehaviour : MonoBehaviour
             Gizmos.DrawWireCube(groundCheck.position, groundCheckSize);
         }
     }
+    // --
 }
