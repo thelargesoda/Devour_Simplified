@@ -144,12 +144,19 @@ public class SimpleMovement : MonoBehaviour
         if (isDead && !enabled) return;
 
         isDead = true;
+      
         horizontalInput = 0f;
         shiftHeld = false;
         isRunning = false;
         jumpPressed = false;
         isChargingAttack = false;
         wasMovingOnGround = false;
+
+
+        if (GameOverControl.Instance != null)
+        {
+            GameOverControl.Instance.RegisterCharacterDied(this);
+        }
 
         if (attackSequenceRoutine != null)
         {

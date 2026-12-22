@@ -60,6 +60,7 @@ public class EnemySpawn : MonoBehaviour
     {
         Spawn(SpawnMode.AreaPoint);
     }
+    // ---
 
     // (Triggers either FocusPoint or AreaPoint spawning from another script or event)
     public void Spawn(SpawnMode mode)
@@ -74,7 +75,7 @@ public class EnemySpawn : MonoBehaviour
     }
     // ---
 
-    // (Spawns one enemy at the focus point or this object's transform)
+    // (Spawns one enemy at the exact focus point transform, or this object's transform)
     public void SpawnAtFocusPoint()
     {
         GameObject prefabToSpawn = focusPrefab != null
@@ -151,6 +152,15 @@ public class EnemySpawn : MonoBehaviour
             StopCoroutine(areaSpawnRoutine);
             areaSpawnRoutine = null;
         }
+    }
+    // ---
+
+    // (Draws a gizmo at the exact focus spawn transform)
+    private void OnDrawGizmosSelected()
+    {
+        Transform target = focusPoint != null ? focusPoint : transform;
+        Gizmos.color = Color.green;
+        Gizmos.DrawWireSphere(target.position, 0.5f);
     }
     // ---
 }

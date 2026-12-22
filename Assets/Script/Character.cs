@@ -275,4 +275,36 @@ public class Character : MonoBehaviour
         if (spValueText != null)
             spValueText.text = $"{currentSP}/{maxSP}";
     }
+
+    public void ResetForNewRun()
+    {
+        if (knockbackRoutine != null)
+        {
+            StopCoroutine(knockbackRoutine);
+            knockbackRoutine = null;
+        }
+
+        if (flashRoutine != null)
+        {
+            StopCoroutine(flashRoutine);
+            flashRoutine = null;
+        }
+
+        isKnockedBack = false;
+        lastDamageTime = -999f;
+        RestoreSpriteColors();
+
+        currentHealth = maxHealth;
+        currentSP = maxSP;
+
+        targetHealthFill = 1f;
+        targetSPFill = 1f;
+
+        if (healthFillImage != null) healthFillImage.fillAmount = 1f;
+        if (spFillImage != null) spFillImage.fillAmount = 1f;
+
+        RefreshStatTexts();
+        OnHealthChanged?.Invoke(currentHealth, maxHealth);
+        OnSPChanged?.Invoke(currentSP, maxSP);
+    }
 }

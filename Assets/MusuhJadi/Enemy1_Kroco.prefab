@@ -588,6 +588,7 @@ GameObject:
   - component: {fileID: 7303225085543398523}
   - component: {fileID: 9073866368932802863}
   - component: {fileID: 3230031688521935792}
+  - component: {fileID: 1567689188730229229}
   m_Layer: 0
   m_Name: Enemy1_Kroco
   m_TagString: Enemy
@@ -748,6 +749,8 @@ MonoBehaviour:
   faceRightByDefault: 1
   mirrorFacing: 1
   passThroughPlayerColliders: 1
+  passThroughEnemyColliders: 1
+  enemyTag: Enemy
   plungeDamageCollider: {fileID: 1432287976950241238}
   plungeDelay: 1.2
   plungeSpeed: 14
@@ -792,8 +795,22 @@ MonoBehaviour:
   maxHealth: 100
   currentHealth: 100
   attackDamage: 20
+  scoreOnDied: 1
+  canBeStunned: 0
   moveSpeed: 3.5
   plungeSpeed: 14
+--- !u!114 &1567689188730229229
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4373690972135015025}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 16f655594b6fc58428f28f42a0d731b4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EnemyScoreHook
 --- !u!1 &4534892745522462336
 GameObject:
   m_ObjectHideFlags: 0

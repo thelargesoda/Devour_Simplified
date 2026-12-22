@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -16,9 +17,17 @@ public class SceneTransitionManager : MonoBehaviour
     [SerializeField] private float slideOutDuration = 0.45f;
     [SerializeField] private float holdBlackOutDuration = 0.35f;
 
+    [Header("Scene Entry Out Transition")]
+    [SerializeField] private bool playOutOnAnySceneLoad = true;
+    [SerializeField] private List<string> excludedOutScenes = new List<string>();
+
     private float screenWidth;
     private bool isTransitioning;
+    private bool skipNextSceneLoadOut;
 
+    public bool IsTransitioning => isTransitioning;
+
+    // (Initializes singleton persistence, scene load listener, and off-screen panel parking)
     private void Awake()
     {
         if (Instance != null && Instance != this)
@@ -28,44 +37,67 @@ public class SceneTransitionManager : MonoBehaviour
         }
 
         Instance = this;
-        DontDestroyOnLoad(gameObject);
+        DontDestroyOnLoad(transform.root.gameObject);
 
         RefreshScreenWidth();
-
         if (transitionPanel != null)
         {
             transitionPanel.anchoredPosition = new Vector2(-screenWidth, 0f);
         }
-    }
 
+        SceneManager.sceneLoaded += HandleSceneLoaded;
+    }
+    // --
+
+    // (Cleans up singleton and sceneLoaded subscription)
+    private void OnDestroy()
+    {
+        if (Instance == this) Instance = null;
+        SceneManager.sceneLoaded -= HandleSceneLoaded;
+    }
+    // --
+
+    // (Slides the panel out when entering a scene unless TransitionToScene already owns it)
+    private void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        if (skipNextSceneLoadOut)
+        {
+            skipNextSceneLoadOut = false;
+            return;
+        }
+
+        if (!playOutOnAnySceneLoad || isTransitioning) return;
+        if (excludedOutScenes != null && excludedOutScenes.Contains(scene.name)) return;
+
+        StartCoroutine(PlaySceneEntryOutRoutine());
+    }
+    // --
+
+    // (Starts the full slide-in, async scene load, hold, and slide-out transition)
     public void TransitionToScene(string sceneName)
     {
-        if (isTransitioning) return;
+        if (isTransitioning || string.IsNullOrEmpty(sceneName)) return;
         StartCoroutine(TransitionRoutine(sceneName));
     }
+    // --
 
+    // (Runs slide-in before load, holds black, loads the scene, then slides out)
     private IEnumerator TransitionRoutine(string sceneName)
     {
         isTransitioning = true;
         RefreshScreenWidth();
 
-        // 1. Slide IN from left to right (-screenWidth -> 0) to cover the current scene
         if (transitionPanel != null)
         {
-            yield return StartCoroutine(SlidePanel(
-                fromX: -screenWidth,
-                toX: 0f,
-                duration: slideInDuration
-            ));
+            yield return StartCoroutine(SlidePanel(-screenWidth, 0f, slideInDuration));
         }
 
-        // 2. Hold the black screen before starting the scene transition / load
         if (holdBlackDuration > 0f)
         {
             yield return new WaitForSecondsRealtime(holdBlackDuration);
         }
 
-        // 3. Load the next scene while the screen is covered
+        skipNextSceneLoadOut = true;
         AsyncOperation loadOp = SceneManager.LoadSceneAsync(sceneName);
         while (!loadOp.isDone)
         {
@@ -75,28 +107,48 @@ public class SceneTransitionManager : MonoBehaviour
         yield return null;
         RefreshScreenWidth();
 
-        // 4. Hold the black screen after the new scene finishes loading before sliding out
         if (holdBlackOutDuration > 0f)
         {
             yield return new WaitForSecondsRealtime(holdBlackOutDuration);
         }
 
-        // 5. Slide OUT to the right (0 -> +screenWidth) to reveal the new scene
         if (transitionPanel != null)
         {
-            yield return StartCoroutine(SlidePanel(
-                fromX: 0f,
-                toX: screenWidth,
-                duration: slideOutDuration
-            ));
-
-            // Park back on the left off-screen for the next transition
+            yield return StartCoroutine(SlidePanel(0f, screenWidth, slideOutDuration));
             transitionPanel.anchoredPosition = new Vector2(-screenWidth, 0f);
         }
 
         isTransitioning = false;
     }
+    // --
 
+    // (Plays the hold-and-slide-out entrance transition when entering a scene directly)
+    private IEnumerator PlaySceneEntryOutRoutine()
+    {
+        isTransitioning = true;
+        RefreshScreenWidth();
+
+        if (transitionPanel != null)
+        {
+            transitionPanel.anchoredPosition = Vector2.zero;
+        }
+
+        if (holdBlackOutDuration > 0f)
+        {
+            yield return new WaitForSecondsRealtime(holdBlackOutDuration);
+        }
+
+        if (transitionPanel != null)
+        {
+            yield return StartCoroutine(SlidePanel(0f, screenWidth, slideOutDuration));
+            transitionPanel.anchoredPosition = new Vector2(-screenWidth, 0f);
+        }
+
+        isTransitioning = false;
+    }
+    // --
+
+    // (Updates horizontal travel distance from the parent Canvas rect)
     private void RefreshScreenWidth()
     {
         if (transitionPanel == null)
@@ -117,34 +169,32 @@ public class SceneTransitionManager : MonoBehaviour
             screenWidth = Screen.width;
         }
     }
+    // --
 
+    // (Smoothly slides transitionPanel horizontally in unscaled time)
     private IEnumerator SlidePanel(float fromX, float toX, float duration)
     {
+        if (transitionPanel == null) yield break;
+
         if (duration <= 0f)
         {
-            Vector2 instantPos = transitionPanel.anchoredPosition;
-            instantPos.x = toX;
-            transitionPanel.anchoredPosition = instantPos;
+            transitionPanel.anchoredPosition = new Vector2(toX, transitionPanel.anchoredPosition.y);
             yield break;
         }
 
         float elapsed = 0f;
-        Vector2 pos = transitionPanel.anchoredPosition;
-        pos.x = fromX;
-        transitionPanel.anchoredPosition = pos;
+        float y = transitionPanel.anchoredPosition.y;
 
         while (elapsed < duration)
         {
             elapsed += Time.unscaledDeltaTime;
             float t = Mathf.Clamp01(elapsed / duration);
             float smoothT = t * t * (3f - 2f * t);
-
-            pos.x = Mathf.Lerp(fromX, toX, smoothT);
-            transitionPanel.anchoredPosition = pos;
+            transitionPanel.anchoredPosition = new Vector2(Mathf.Lerp(fromX, toX, smoothT), y);
             yield return null;
         }
 
-        pos.x = toX;
-        transitionPanel.anchoredPosition = pos;
+        transitionPanel.anchoredPosition = new Vector2(toX, y);
     }
+    // --
 }
